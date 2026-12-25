@@ -546,6 +546,53 @@ test.describe('TalkDrill E2E Journeys', () => {
       expect(payload.output_config).toEqual({ effort: 'low' });
     }
   });
+
+  test('E2E-SCN-010: Focus Mode Sticky Topbar Remains Pinned During Long Article Scroll', async ({ page }) => {
+    const longArticleText = Array.from(
+      { length: 25 },
+      (_, idx) => `Párrafo ${idx + 1}: Pase, le voy a presentar a nuestros empleados. Gracias, Sr. Jackson.`
+    ).join('\n\n');
+
+    await page.getByRole('button', { name: 'Create First Drill' }).click();
+    await page.getByRole('button', { name: 'Direct Foreign Text' }).click();
+    await page.getByPlaceholder('Enter drill title (optional)').fill('Long Scroll Focus Drill');
+    await page.getByPlaceholder('Enter or paste foreign text here...').fill(longArticleText);
+    await page.getByRole('button', { name: 'Save and Start Drill' }).click();
+
+    await expect(page.getByText('Long Scroll Focus Drill')).toBeVisible();
+
+    // Enter Focus Mode
+    await page.getByRole('button', { name: 'Focus Mode' }).click();
+    const focusTopbar = page.getByTestId('focus-topbar');
+    const repsBtn = page.getByRole('button', { name: 'Adjust Repetition Count' });
+    const exitBtn = page.getByRole('button', { name: 'Exit Focus' });
+    await expect(focusTopbar).toBeVisible();
+
+    // Scroll down to the bottom of the long article
+    const scrollY = await page.evaluate(() => {
+      window.scrollTo(0, document.body.scrollHeight);
+      return window.scrollY;
+    });
+    expect(scrollY).toBeGreaterThan(200);
+
+    // Topbar and both controls must stay pinned at the top of the viewport
+    const topbarBox = await focusTopbar.boundingBox();
+    const repsBox = await repsBtn.boundingBox();
+    const exitBox = await exitBtn.boundingBox();
+    expect(topbarBox).not.toBeNull();
+    expect(repsBox).not.toBeNull();
+    expect(exitBox).not.toBeNull();
+    expect(topbarBox!.y).toBeGreaterThanOrEqual(0);
+    expect(topbarBox!.y).toBeLessThanOrEqual(5);
+    expect(repsBox!.y).toBeGreaterThanOrEqual(0);
+    expect(repsBox!.y).toBeLessThan(80);
+    expect(exitBox!.y).toBeGreaterThanOrEqual(0);
+    expect(exitBox!.y).toBeLessThan(80);
+
+    // Controls remain interactive while scrolled down
+    await exitBtn.click();
+    await expect(page.getByRole('button', { name: 'Focus Mode' })).toBeVisible();
+  });
 });
 
 

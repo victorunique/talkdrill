@@ -494,9 +494,12 @@ export const DrillWorkspace: React.FC<DrillWorkspaceProps> = ({ articleId, onBac
         </header>
       )}
 
-      {/* Zen Mode Floating Controls */}
+      {/* Zen Mode Sticky Topbar */}
       {isZenMode && (
-        <div className="absolute top-4 right-4 z-30 flex items-center gap-2">
+        <header
+          data-testid="focus-topbar"
+          className="px-4 py-3 border-b border-slate-800/60 bg-slate-950/80 backdrop-blur-sm sticky top-0 z-30 flex items-center justify-end gap-2"
+        >
           <button
             type="button"
             onClick={() => setIsOverrideModalOpen(true)}
@@ -516,7 +519,7 @@ export const DrillWorkspace: React.FC<DrillWorkspaceProps> = ({ articleId, onBac
             <EyeOff className="w-3.5 h-3.5" />
             <span>Exit Focus</span>
           </button>
-        </div>
+        </header>
       )}
 
       {/* Milestone Celebration Banner */}

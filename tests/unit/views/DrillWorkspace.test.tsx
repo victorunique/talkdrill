@@ -256,6 +256,21 @@ describe('DrillWorkspace View (TDD)', () => {
     expect(normalCountBtn.textContent).toContain('24 reps');
   });
 
+  it('renders Focus mode topbar as a sticky top-0 header containing count and exit controls', async () => {
+    render(<DrillWorkspace articleId={articleId} onBack={vi.fn()} />);
+
+    const zenBtn = await screen.findByRole('button', { name: /focus mode/i });
+    fireEvent.click(zenBtn);
+
+    const focusTopbar = screen.getByTestId('focus-topbar');
+    expect(focusTopbar.tagName).toBe('HEADER');
+    expect(focusTopbar.className).toContain('sticky');
+    expect(focusTopbar.className).toContain('top-0');
+    expect(focusTopbar.className).not.toContain('absolute');
+    expect(focusTopbar.contains(screen.getByRole('button', { name: /adjust repetition count/i }))).toBe(true);
+    expect(focusTopbar.contains(screen.getByRole('button', { name: /exit focus/i }))).toBe(true);
+  });
+
   it('triggers replay with KeyP shortcut and ignores browser shortcuts with modifiers', async () => {
     const backSpy = vi.fn();
     render(<DrillWorkspace articleId={articleId} onBack={backSpy} />);
