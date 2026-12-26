@@ -584,7 +584,7 @@ describe('DrillWorkspace View (TDD)', () => {
     expect(screen.getByRole('button', { name: /focus mode/i })).toBeDefined();
   });
 
-  it('handles audio play (P), pause (S), resume (P) state machine, and ignores S when not playing', async () => {
+  it('handles audio play (P), pause (S), resume (P), and replay while playing (P) state machine, and ignores S when not playing', async () => {
     await db.audios.add({
       id: 'audio-art-state-machine',
       articleId,
@@ -608,27 +608,183 @@ describe('DrillWorkspace View (TDD)', () => {
     fireEvent.keyDown(window, { code: 'KeyS', key: 's' });
     expect(pauseSpy).not.toHaveBeenCalled();
 
-    // 2. Press P to start playing audio
+    // 2. Press P to start playing audio from current position (0) without resetting
     fireEvent.keyDown(window, { code: 'KeyP', key: 'p' });
-    expect(seekSpy).toHaveBeenCalledWith(0);
+    expect(seekSpy).not.toHaveBeenCalled();
     expect(playSpy).toHaveBeenCalledTimes(1);
 
-    // 3. Audio is now playing: Press S to pause audio
+    // 3. Audio is already playing: Pressing P replays from start (0)
+    fireEvent.keyDown(window, { code: 'KeyP', key: 'p' });
+    expect(seekSpy).toHaveBeenCalledWith(0);
+    expect(playSpy).toHaveBeenCalledTimes(2);
+
+    // 4. Audio is playing: Press S to pause audio
     fireEvent.keyDown(window, { code: 'KeyS', key: 's' });
     expect(pauseSpy).toHaveBeenCalledTimes(1);
 
-    // 4. Audio is paused: Press S again should be a NO-OP
+    // 5. Audio is paused: Press S again should be a NO-OP
     fireEvent.keyDown(window, { code: 'KeyS', key: 's' });
     expect(pauseSpy).toHaveBeenCalledTimes(1);
 
-    // 5. Audio is paused: Press P to resume playing (must NOT seek back to 0)
+    // 6. Audio is paused: Press P to resume playing (must NOT seek back to 0)
     seekSpy.mockClear();
     fireEvent.keyDown(window, { code: 'KeyP', key: 'p' });
+    expect(seekSpy).not.toHaveBeenCalled();
+    expect(playSpy).toHaveBeenCalledTimes(3);
+
+    playSpy.mockRestore();
+    pauseSpy.mockRestore();
+    seekSpy.mockRestore();
+  });
+
+  it('plays from dragged progress position or jumped position when Play is clicked before playing', async () => {
+    await db.audios.add({
+      id: 'audio-art-seek-before-play',
+      articleId,
+      blob: new Blob(['mock-audio'], { type: 'audio/mpeg' }),
+      mimeType: 'audio/mpeg',
+      fileName: 'mock.mp3',
+      fileSize: 100,
+      duration: 28,
+      sourceType: 'upload',
+      createdAt: Date.now(),
+    });
+
+    render(<DrillWorkspace articleId={articleId} onBack={vi.fn()} />);
+
+    const slider = await screen.findByRole('slider', { name: /audio progress bar/i });
+    const playBtn = screen.getByRole('button', { name: /^play$/i });
+
+    const playSpy = vi.spyOn(playerEngine, 'play');
+    const seekSpy = vi.spyOn(playerEngine, 'seek');
+
+    // Drag scrubber to 12s before ever pressing Play
+    fireEvent.change(slider, { target: { value: '12' } });
+    expect(seekSpy).toHaveBeenCalledWith(12);
+    seekSpy.mockClear();
+
+    // Clicking Play must start from 12s without seeking back to 0
+    fireEvent.click(playBtn);
+    expect(seekSpy).not.toHaveBeenCalled();
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    // Pause, clear loop, and verify Play still resumes from current position
+    fireEvent.click(screen.getByRole('button', { name: /^pause$/i }));
+    fireEvent.click(screen.getByRole('button', { name: 'Set loop start A' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear loop' }));
+
+    seekSpy.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: /^play$/i }));
     expect(seekSpy).not.toHaveBeenCalled();
     expect(playSpy).toHaveBeenCalledTimes(2);
 
     playSpy.mockRestore();
-    pauseSpy.mockRestore();
+    seekSpy.mockRestore();
+  });
+
+  it('plays from jumped position when +5s is clicked before first Play', async () => {
+    await db.audios.add({
+      id: 'audio-art-jump-before-play',
+      articleId,
+      blob: new Blob(['mock-audio'], { type: 'audio/mpeg' }),
+      mimeType: 'audio/mpeg',
+      fileName: 'mock.mp3',
+      fileSize: 100,
+      duration: 28,
+      sourceType: 'upload',
+      createdAt: Date.now(),
+    });
+
+    render(<DrillWorkspace articleId={articleId} onBack={vi.fn()} />);
+
+    const forwardBtn = await screen.findByRole('button', { name: 'Forward 5s' });
+    const playBtn = screen.getByRole('button', { name: /^play$/i });
+
+    const playSpy = vi.spyOn(playerEngine, 'play');
+    const seekSpy = vi.spyOn(playerEngine, 'seek');
+
+    fireEvent.click(forwardBtn);
+    expect(seekSpy).toHaveBeenCalledWith(5);
+    seekSpy.mockClear();
+
+    fireEvent.click(playBtn);
+    expect(seekSpy).not.toHaveBeenCalled();
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    playSpy.mockRestore();
+    seekSpy.mockRestore();
+  });
+
+  it('restarts from 0 when Play is clicked at end of audio, but plays from dragged position if user seeks back after ending', async () => {
+    await db.audios.add({
+      id: 'audio-art-ended-play',
+      articleId,
+      blob: new Blob(['mock-audio'], { type: 'audio/mpeg' }),
+      mimeType: 'audio/mpeg',
+      fileName: 'mock.mp3',
+      fileSize: 100,
+      duration: 28,
+      sourceType: 'upload',
+      createdAt: Date.now(),
+    });
+
+    let subscriberCb: ((state: import('../../../src/types/models').PlayerState) => void) | null = null;
+    const origSubscribe = playerEngine.subscribe.bind(playerEngine);
+    const subSpy = vi.spyOn(playerEngine, 'subscribe').mockImplementation((cb) => {
+      subscriberCb = cb;
+      return origSubscribe(cb);
+    });
+
+    render(<DrillWorkspace articleId={articleId} onBack={vi.fn()} />);
+    await screen.findByRole('button', { name: /^play$/i });
+
+    const playSpy = vi.spyOn(playerEngine, 'play');
+    const seekSpy = vi.spyOn(playerEngine, 'seek');
+
+    // Simulate playback reaching the end (28 / 28)
+    const { act } = await import('@testing-library/react');
+    act(() => {
+      subscriberCb?.({
+        isPlaying: false,
+        currentTime: 28,
+        duration: 28,
+        playbackRate: 1.0,
+        loopRegion: null,
+        isAudioUnlocked: true,
+      });
+    });
+
+    // Clicking Play at end should restart from 0
+    fireEvent.click(screen.getByRole('button', { name: /^play$/i }));
+    expect(seekSpy).toHaveBeenCalledWith(0);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    // Simulate reaching end again, then user drags slider back to 10s
+    act(() => {
+      playerEngine.pause();
+      subscriberCb?.({
+        isPlaying: false,
+        currentTime: 28,
+        duration: 28,
+        playbackRate: 1.0,
+        loopRegion: null,
+        isAudioUnlocked: true,
+      });
+    });
+
+    seekSpy.mockClear();
+    const slider = screen.getByRole('slider', { name: /audio progress bar/i });
+    fireEvent.change(slider, { target: { value: '10' } });
+    expect(seekSpy).toHaveBeenCalledWith(10);
+    seekSpy.mockClear();
+
+    // Clicking Play after dragging back must play from 10s without resetting to 0
+    fireEvent.click(screen.getByRole('button', { name: /^play$/i }));
+    expect(seekSpy).not.toHaveBeenCalled();
+    expect(playSpy).toHaveBeenCalledTimes(2);
+
+    subSpy.mockRestore();
+    playSpy.mockRestore();
     seekSpy.mockRestore();
   });
 

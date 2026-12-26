@@ -35,6 +35,12 @@ export class PlayerEngine implements IPlayerEngine {
   }
 
   private attachEventListeners(): void {
+    this.audio.addEventListener('loadedmetadata', () => {
+      this.notify();
+    });
+    this.audio.addEventListener('durationchange', () => {
+      this.notify();
+    });
     this.audio.addEventListener('play', () => {
       this.isPlaying = true;
       this.notify();
@@ -67,6 +73,7 @@ export class PlayerEngine implements IPlayerEngine {
     }
     this.currentBlobUrl = URL.createObjectURL(blob);
     this.audio.src = this.currentBlobUrl;
+    this.audio.currentTime = 0;
     this.audio.playbackRate = this.playbackRate;
     this.audio.preservesPitch = true;
     this.notify();
@@ -92,7 +99,14 @@ export class PlayerEngine implements IPlayerEngine {
   }
 
   seek(timeSec: number): void {
-    const clamped = Math.max(0, Math.min(timeSec, this.audio.duration || 0));
+    const maxDuration =
+      Number.isFinite(this.audio.duration) && this.audio.duration > 0
+        ? this.audio.duration
+        : null;
+    const clamped =
+      maxDuration !== null
+        ? Math.max(0, Math.min(timeSec, maxDuration))
+        : Math.max(0, timeSec);
     this.audio.currentTime = clamped;
     this.notify();
   }

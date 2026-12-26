@@ -74,7 +74,6 @@ export const DrillWorkspace: React.FC<DrillWorkspaceProps> = ({ articleId, onBac
   // Audio player state
   const [audioUrl, setAudioUrl] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [isAudioPaused, setIsAudioPaused] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1.0);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -90,7 +89,6 @@ export const DrillWorkspace: React.FC<DrillWorkspaceProps> = ({ articleId, onBac
     setLoopStart(null);
     setLoopEnd(null);
     setIsLooping(false);
-    setIsAudioPaused(false);
     playerEngine.clearLoopRegion();
   }, []);
 
@@ -183,21 +181,17 @@ export const DrillWorkspace: React.FC<DrillWorkspaceProps> = ({ articleId, onBac
   }, [articleId, closeLookup]);
 
   const handleAudioPlay = useCallback(() => {
-    if (isAudioPaused) {
-      playerEngine.play();
-    } else {
+    if (isPlaying || (duration > 0 && currentTime >= duration)) {
       playerEngine.seek(loopStart ?? 0);
-      playerEngine.play();
     }
+    playerEngine.play();
     setIsPlaying(true);
-    setIsAudioPaused(false);
-  }, [isAudioPaused, loopStart]);
+  }, [isPlaying, duration, currentTime, loopStart]);
 
   const handleAudioPause = useCallback(() => {
     if (!isPlaying) return;
     playerEngine.pause();
     setIsPlaying(false);
-    setIsAudioPaused(true);
   }, [isPlaying]);
 
   const handlePlayPause = useCallback(() => {

@@ -106,4 +106,32 @@ describe('PlayerEngine (TDD)', () => {
     await player.play();
     expect(mockAudio.play).toHaveBeenCalled();
   });
+
+  it('notifies subscribers when loadedmetadata or durationchange fires', () => {
+    const listeners = new Map<string, () => void>();
+    mockAudio.addEventListener.mockImplementation((event: string, cb: () => void) => {
+      listeners.set(event, cb);
+    });
+    const freshPlayer = new PlayerEngine(mockAudio as unknown as HTMLAudioElement);
+    const subscriber = vi.fn();
+    freshPlayer.subscribe(subscriber);
+
+    mockAudio.duration = 28;
+    listeners.get('loadedmetadata')?.();
+    expect(subscriber).toHaveBeenCalledWith(expect.objectContaining({ duration: 28 }));
+
+    subscriber.mockClear();
+    mockAudio.duration = 32;
+    listeners.get('durationchange')?.();
+    expect(subscriber).toHaveBeenCalledWith(expect.objectContaining({ duration: 32 }));
+  });
+
+  it('preserves seek position when audio duration is not yet finite', () => {
+    mockAudio.duration = Number.NaN;
+    player.seek(12);
+    expect(mockAudio.currentTime).toBe(12);
+
+    player.seek(-5);
+    expect(mockAudio.currentTime).toBe(0);
+  });
 });
